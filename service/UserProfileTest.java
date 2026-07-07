@@ -1,0 +1,72 @@
+package community.api.service;
+
+import community.api.dto.UserResponseDto;
+import community.api.entity.User;
+import community.api.exception.NotFoundException;
+import community.api.exception.UnauthorizedException;
+import community.api.repository.UserRepository;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+public class UserProfileTest {
+
+    @InjectMocks
+    private UserService userService;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Test
+    @DisplayName("회원정보 조회 성공 시 사용자 정보를 반환한다")
+    void profile_ReturnUserInfo() {
+        User user = mock(User.class);
+
+        when(user.getId()).thenReturn(1L);
+        when(user.getEmail()).thenReturn("elin@example.com");
+        when(user.getNickname()).thenReturn("엘린");
+        when(user.getProfileImage()).thenReturn("profile1.png");
+        when(user.getDeletedAt()).thenReturn(null);
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+
+        UserResponseDto.Profile result = userService.getProfile(1L);
+
+        assertEquals(1L, result.getUserId());
+        assertEquals("elin@example.com", result.getEmail());
+        assertEquals("엘린", result.getNickname());
+        assertEquals("profile1.png", result.getProfileImage());
+    }
+
+    @Test
+    @DisplayName("유저 아이디가 없으면 회원정보 조회 시 예외가 발생한다")
+    void profile_NullUserId_ThrowUnauthorizedException() {
+        UnauthorizedException exception = assertThrows(UnauthorizedException.class, () -> userService.getProfile(null));
+
+        assertEquals("unauthorized_error", exception.getCode());
+
+        verify(userRepository,never()).findById(any());
+
+    }
+
+    @Test
+    @DisplayName("존재하지 않는 회원이면 회원정보 조회 시 예외가 발생한다")
+    void profile_NotFoundUser_ThrowNotFoundException() {
+        when(userRepository.findById(1L)).thenReturn(Optional.empty());
+
+        NotFoundException exception = assertThrows(NotFoundException.class, () -> userService.getProfile(1L));
+
+        assertEquals("user_not_found", exception.getCode());
+    }
+}
