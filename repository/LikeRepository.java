@@ -10,12 +10,10 @@ import java.util.List;
 public interface LikeRepository extends JpaRepository<Like, Long> {
 
     boolean existsByPost_IdAndUser_Id(Long postId, Long userId);
+    long countByPost_Id(Long postId);
 
     void deleteByPost_IdAndUser_Id(Long postId, Long userId);
 
-    long countByPost_Id(Long postId);
-
-    void deleteByPost_Id(Long postId);
     @Query(value = """
         select
             post_id as postId,

@@ -35,7 +35,7 @@ public class CommentService {
         if (userId == null) {
             throw new UnauthorizedException("unauthorized_error");
         }
-        Post post = postRepository.findById(postId)
+        Post post = postRepository.findByIdAndDeletedAtIsNull(postId)
                 .orElseThrow(() -> new NotFoundException("post_not_found"));
 
         User user = userRepository.findById(userId)
@@ -53,7 +53,7 @@ public class CommentService {
     }
 
     public List<CommentResponseDto> getComments(Long postId) {
-        postRepository.findById(postId)
+        postRepository.findByIdAndDeletedAtIsNull(postId)
                 .orElseThrow(() -> new NotFoundException("post_not_found"));
 
         return commentRepository.findAllByPost_IdAndDeletedAtIsNull(postId)
@@ -72,10 +72,10 @@ public class CommentService {
             throw new UnauthorizedException("unauthorized_error");
         }
 
-        postRepository.findById(postId)
+        postRepository.findByIdAndDeletedAtIsNull(postId)
                 .orElseThrow(() -> new NotFoundException("post_not_found"));
 
-        Comment comment = commentRepository.findById(commentId)
+        Comment comment = commentRepository.findByIdAndDeletedAtIsNull(commentId)
                 .orElseThrow(() -> new NotFoundException("comment_not_found"));
 
         if (!comment.getPostId().equals(postId)) {
@@ -96,10 +96,10 @@ public class CommentService {
             throw new UnauthorizedException("unauthorized_error");
         }
 
-        postRepository.findById(postId)
+        postRepository.findByIdAndDeletedAtIsNull(postId)
                 .orElseThrow(() -> new NotFoundException("post_not_found"));
 
-        Comment comment = commentRepository.findById(commentId)
+        Comment comment = commentRepository.findByIdAndDeletedAtIsNull(commentId)
                 .orElseThrow(() -> new NotFoundException("comment_not_found"));
 
         if (!comment.getPostId().equals(postId)) {
@@ -110,6 +110,6 @@ public class CommentService {
             throw new ForbiddenException("forbidden_error");
         }
 
-        commentRepository.deleteById(commentId);
+        comment.delete();
     }
 }

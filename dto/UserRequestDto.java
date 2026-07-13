@@ -46,7 +46,7 @@ public class UserRequestDto {
     @Getter
     public static class UpdatePassword {
         @NotBlank(message = "비밀번호는 필수입니다.")
-        @Size(max = 20)
+        @Size(min = 8, max = 20)
         private String password;
     }
 }
