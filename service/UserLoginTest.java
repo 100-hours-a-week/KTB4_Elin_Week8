@@ -2,6 +2,7 @@ package community.api.service;
 
 import community.api.auth.JwtProvider;
 import community.api.dto.LoginResult;
+import community.api.dto.TokenResult;
 import community.api.dto.UserRequestDto;
 import community.api.entity.RefreshToken;
 import community.api.entity.User;
@@ -16,6 +17,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.LocalDateTime;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -42,22 +47,9 @@ class UserLoginTest {
     @Test
     @DisplayName("로그인 성공 시 accessToken, refreshToken을 반환한다")
     void login_ReturnToken() {
-        UserRequestDto.Login request = mock(UserRequestDto.Login.class);
+        UserRequestDto.Login request = validLoginRequest();
 
-        User user = mock(User.class);
-
-        when(request.getEmail()).thenReturn("elin@example.com");
-        when(request.getPassword()).thenReturn("UserPassword1!");
-        when(user.getId()).thenReturn(1L);
-        when(user.getEmail()).thenReturn("elin@example.com");
-        when(user.getPassword()).thenReturn("encodedPassword");
-        when(user.getNickname()).thenReturn("엘린");
-
-        when(userRepository.findByEmailAndDeletedAtIsNull("elin@example.com")).thenReturn(user);
-        when(passwordEncoder.matches("UserPassword1!", "encodedPassword")).thenReturn(true);
-        when(jwtProvider.createAccessToken(1L, "elin@example.com", "엘린")).thenReturn("accessToken");
-        when(jwtProvider.createRefreshToken(1L)).thenReturn("refreshToken");
-        when(jwtProvider.getAccessTokenValidityInMilliseconds()).thenReturn(3600000L);
+        stubSuccessfulLogin();
 
         LoginResult result = userService.login(request);
 
@@ -67,27 +59,61 @@ class UserLoginTest {
     }
 
     @Test
-    @DisplayName("로그인 성공 시 기존 refreshToken을 삭제하고 새로운 refresToken을 저장한다")
+    @DisplayName("저장된 refreshToken이 없으면 재발급에 실패한다")
+    void refresh_NotFoundRefreshToken_ThrowUnauthorizedException() {
+        when(refreshTokenRepository.findByToken("refreshToken"))
+                .thenReturn(Optional.empty());
+
+        UnauthorizedException exception = assertThrows(
+                UnauthorizedException.class,
+                () -> userService.refreshAccessToken("refreshToken")
+        );
+
+        assertEquals("unauthorized_error", exception.getCode());
+
+        verify(userRepository, never()).findById(any());
+        verify(jwtProvider, never()).createAccessToken(any(), any(), any());
+        verify(jwtProvider, never()).createRefreshToken(any());
+        verify(refreshTokenRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("만료된 refreshToken이면 재발급에 실패한다")
+    void refresh_ExpiredRefreshToken_ThrowUnauthorizedException() {
+        RefreshToken expiredRefreshToken = new RefreshToken(
+                "refreshToken",
+                1L,
+                LocalDateTime.now().minusDays(1)
+        );
+
+        when(refreshTokenRepository.findByToken("refreshToken"))
+                .thenReturn(Optional.of(expiredRefreshToken));
+
+        UnauthorizedException exception = assertThrows(
+                UnauthorizedException.class,
+                () -> userService.refreshAccessToken("refreshToken")
+        );
+
+        assertEquals("unauthorized_error", exception.getCode());
+
+        verify(refreshTokenRepository).delete(expiredRefreshToken);
+        verify(userRepository, never()).findById(any());
+        verify(jwtProvider, never()).createAccessToken(any(), any(), any());
+        verify(jwtProvider, never()).createRefreshToken(any());
+        verify(refreshTokenRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("로그인 성공 시 기존 refreshToken을 삭제하고 새로운 refreshToken을 저장한다")
     void login_SaveRefreshToken() {
-        UserRequestDto.Login request = mock(UserRequestDto.Login.class);
-        User user = mock(User.class);
+        UserRequestDto.Login request = validLoginRequest();
 
-        when(request.getEmail()).thenReturn("elin@example.com");
-        when(request.getPassword()).thenReturn("UserPassword1!");
-        when(user.getId()).thenReturn(1L);
-        when(user.getEmail()).thenReturn("elin@example.com");
-        when(user.getPassword()).thenReturn("encodedPassword");
-        when(user.getNickname()).thenReturn("엘린");
-
-        when(userRepository.findByEmailAndDeletedAtIsNull("elin@example.com")).thenReturn(user);
-        when(passwordEncoder.matches("UserPassword1!", "encodedPassword")).thenReturn(true);
-        when(jwtProvider.createAccessToken(1L, "elin@example.com", "엘린")).thenReturn("accessToken");
-        when(jwtProvider.createRefreshToken(1L)).thenReturn("refreshToken");
-        when(jwtProvider.getAccessTokenValidityInMilliseconds()).thenReturn(3600000L);
+        stubSuccessfulLogin();
 
         userService.login(request);
 
-        ArgumentCaptor<RefreshToken> refreshTokenCaptor = ArgumentCaptor.forClass(RefreshToken.class);
+        ArgumentCaptor<RefreshToken> refreshTokenCaptor =
+                ArgumentCaptor.forClass(RefreshToken.class);
 
         verify(refreshTokenRepository).deleteByUserId(1L);
         verify(refreshTokenRepository).save(refreshTokenCaptor.capture());
@@ -99,14 +125,61 @@ class UserLoginTest {
     }
 
     @Test
+    @DisplayName("정상 refreshToken이면 새 accessToken과 새 refreshToken을 반환한다")
+    void refresh_ReturnNewRefreshToken() {
+        RefreshToken savedRefreshToken = new RefreshToken(
+                "oldRefreshToken",
+                1L,
+                LocalDateTime.now().plusDays(1)
+        );
+
+        User user = user(1L);
+
+        when(refreshTokenRepository.findByToken("oldRefreshToken"))
+                .thenReturn(Optional.of(savedRefreshToken));
+
+        when(userRepository.findById(1L))
+                .thenReturn(Optional.of(user));
+
+        when(jwtProvider.createAccessToken(1L, "elin@example.com", "엘린"))
+                .thenReturn("newAccessToken");
+
+        when(jwtProvider.createRefreshToken(1L))
+                .thenReturn("newRefreshToken");
+
+        when(jwtProvider.getAccessTokenValidityInMilliseconds())
+                .thenReturn(3600000L);
+
+        TokenResult result = userService.refreshAccessToken("oldRefreshToken");
+
+        assertEquals("newAccessToken", result.getToken().getAccessToken());
+        assertEquals(3600000L, result.getToken().getExpiresIn());
+        assertEquals("newRefreshToken", result.getNewRefreshToken());
+
+        ArgumentCaptor<RefreshToken> refreshTokenCaptor =
+                ArgumentCaptor.forClass(RefreshToken.class);
+
+        verify(refreshTokenRepository).delete(savedRefreshToken);
+        verify(refreshTokenRepository).save(refreshTokenCaptor.capture());
+
+        RefreshToken newSavedRefreshToken = refreshTokenCaptor.getValue();
+
+        assertEquals("newRefreshToken", newSavedRefreshToken.getToken());
+        assertEquals(1L, newSavedRefreshToken.getUserId());
+    }
+
+    @Test
     @DisplayName("존재하지 않는 이메일로 로그인하면 예외가 발생한다")
     void login_NotFoundEmail_ThrowUnauthorizedException() {
-        UserRequestDto.Login request = mock(UserRequestDto.Login.class);
+        UserRequestDto.Login request = validLoginRequest();
 
-        when(request.getEmail()).thenReturn("elin@example.com");
-        when(userRepository.findByEmailAndDeletedAtIsNull("elin@example.com")).thenReturn(null);
+        when(userRepository.findByEmailAndDeletedAtIsNull("elin@example.com"))
+                .thenReturn(null);
 
-        UnauthorizedException exception = assertThrows(UnauthorizedException.class, () -> userService.login(request));
+        UnauthorizedException exception = assertThrows(
+                UnauthorizedException.class,
+                () -> userService.login(request)
+        );
 
         assertEquals("login_failed", exception.getCode());
 
@@ -118,22 +191,76 @@ class UserLoginTest {
     @Test
     @DisplayName("비밀번호가 일치하지 않으면 예외가 발생한다")
     void login_WrongPassword_ThrowUnauthorizedException() {
-        UserRequestDto.Login request = mock(UserRequestDto.Login.class);
-        User user = mock(User.class);
+        UserRequestDto.Login request = loginRequest(
+                "elin@example.com",
+                "WrongPassword00!"
+        );
 
-        when(request.getEmail()).thenReturn("elin@example.com");
-        when(request.getPassword()).thenReturn("WrongPassword00!");
-        when(user.getPassword()).thenReturn("encodedPassword");
+        User user = user(1L);
 
-        when(userRepository.findByEmailAndDeletedAtIsNull("elin@example.com")).thenReturn(user);
-        when(passwordEncoder.matches("WrongPassword00!", "encodedPassword")).thenReturn(false);
+        when(userRepository.findByEmailAndDeletedAtIsNull("elin@example.com"))
+                .thenReturn(user);
 
-        UnauthorizedException exception = assertThrows(UnauthorizedException.class, () -> userService.login(request));
+        when(passwordEncoder.matches("WrongPassword00!", "encodedPassword"))
+                .thenReturn(false);
+
+        UnauthorizedException exception = assertThrows(
+                UnauthorizedException.class,
+                () -> userService.login(request)
+        );
 
         assertEquals("login_failed", exception.getCode());
 
         verify(jwtProvider, never()).createAccessToken(any(), any(), any());
         verify(jwtProvider, never()).createRefreshToken(any());
         verify(refreshTokenRepository, never()).save(any());
+    }
+
+    private UserRequestDto.Login validLoginRequest() {
+        return loginRequest(
+                "elin@example.com",
+                "UserPassword1!"
+        );
+    }
+
+    private void stubSuccessfulLogin() {
+        User user = user(1L);
+
+        when(userRepository.findByEmailAndDeletedAtIsNull("elin@example.com"))
+                .thenReturn(user);
+
+        when(passwordEncoder.matches("UserPassword1!", "encodedPassword"))
+                .thenReturn(true);
+
+        when(jwtProvider.createAccessToken(1L, "elin@example.com", "엘린"))
+                .thenReturn("accessToken");
+
+        when(jwtProvider.createRefreshToken(1L))
+                .thenReturn("refreshToken");
+
+        when(jwtProvider.getAccessTokenValidityInMilliseconds())
+                .thenReturn(3600000L);
+    }
+
+    private UserRequestDto.Login loginRequest(String email, String password) {
+        UserRequestDto.Login request = new UserRequestDto.Login();
+
+        ReflectionTestUtils.setField(request, "email", email);
+        ReflectionTestUtils.setField(request, "password", password);
+
+        return request;
+    }
+
+    private User user(Long id) {
+        User user = new User(
+                "elin@example.com",
+                "encodedPassword",
+                "엘린",
+                "profile1.png"
+        );
+
+        ReflectionTestUtils.setField(user, "id", id);
+
+        return user;
     }
 }

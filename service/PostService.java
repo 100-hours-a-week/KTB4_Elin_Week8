@@ -55,8 +55,7 @@ public class PostService {
             throw new UnauthorizedException("unauthorized_error");
         }
 
-        List<Post> posts = postRepository.findAllBy();
-
+        List<Post> posts = postRepository.findAllByDeletedAtIsNull();
         if (posts.isEmpty()) {
             return List.of();
         }
@@ -100,7 +99,7 @@ public class PostService {
     }
     @Transactional
     public PostResponseDto getPost(Long postId) {
-        Post post = postRepository.findById(postId)
+        Post post = postRepository.findByIdAndDeletedAtIsNull(postId)
                 .orElseThrow(()-> new NotFoundException("post_not_found"));
 
         post.increaseViewCount();
@@ -112,7 +111,7 @@ public class PostService {
             throw new UnauthorizedException("unauthorized_error");
         }
 
-        Post post = postRepository.findById(postId)
+        Post post = postRepository.findByIdAndDeletedAtIsNull(postId)
                 .orElseThrow(() -> new NotFoundException("post_not_found"));
 
         if (!post.getUserId().equals(userId)) {
@@ -133,23 +132,21 @@ public class PostService {
             throw new UnauthorizedException("unauthorized_error");
         }
 
-        Post post = postRepository.findById(postId)
+        Post post = postRepository.findByIdAndDeletedAtIsNull(postId)
                 .orElseThrow(()-> new NotFoundException("post_not_found"));
 
         if (!post.getUserId().equals(userId)) {
             throw new ForbiddenException("forbidden_error");
         }
 
-        commentRepository.deleteByPost_Id(postId);
-        likeRepository.deleteByPost_Id(postId);
-        postRepository.deleteById(postId);
+        post.delete();
     }
 
     private PostResponseDto toResponseDto(Post post) {
         User user = post.getUser();
 
         int likeCount = (int) likeRepository.countByPost_Id(post.getId());
-        int commentCount = (int) commentRepository.countByPost_Id(post.getId());
+        int commentCount = (int) commentRepository.countByPost_IdAndDeletedAtIsNull(post.getId());
 
         return PostResponseDto.from(post, user, likeCount, commentCount);
     }

@@ -24,7 +24,7 @@ public class CommentController {
     public ResponseEntity<ApiResponse<CommentResponseDto>> createComment(
             @AuthenticationPrincipal Long userId,
             @PathVariable Long postId,
-            @RequestBody CommentRequestDto request
+            @Valid @RequestBody CommentRequestDto request
     ) {
         CommentResponseDto response = commentService.createComment(userId, postId, request);
 

@@ -29,7 +29,7 @@ public class LikeService {
             throw new UnauthorizedException("unauthorized_error");
         }
 
-        Post post = postRepository.findById(postId)
+        Post post = postRepository.findByIdAndDeletedAtIsNull(postId)
                 .orElseThrow(() -> new NotFoundException("post_not_found"));
 
         User user = userRepository.findById(userId)
@@ -50,7 +50,7 @@ public class LikeService {
         if (userId == null) {
             throw new UnauthorizedException("unauthorized_error");
         }
-        postRepository.findById(postId)
+        postRepository.findByIdAndDeletedAtIsNull(postId)
                 .orElseThrow(() -> new NotFoundException("post_not_found"));
         userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("user_not_found"));
